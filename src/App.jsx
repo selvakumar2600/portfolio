@@ -10,6 +10,9 @@ function CustomCursor() {
   const [hovering, setHovering] = useState(false);
 
   useEffect(() => {
+    const isTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
+    if (isTouch) return;
+
     const handleMouseMove = (e) => {
       setPos({ x: e.clientX, y: e.clientY });
     };
@@ -22,8 +25,8 @@ function CustomCursor() {
       }
     };
 
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseover', handleMouseOver);
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    window.addEventListener('mouseover', handleMouseOver, { passive: true });
 
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
@@ -32,7 +35,7 @@ function CustomCursor() {
   }, []);
 
   return (
-    <div className="cursor-wrapper">
+    <div className="cursor-wrapper" aria-hidden="true">
       <div
         className={`cursor-element ${hovering ? 'hovering' : ''}`}
         style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
@@ -163,7 +166,9 @@ function ParticleCanvas() {
     let H = canvas.offsetHeight;
     canvas.width = W; canvas.height = H;
     const COLORS = ['#00e5ff','#a855f7','#38bdf8','#818cf8','#67e8f9','#c084fc'];
-    const particles = Array.from({ length: 200 }, () => ({
+    const particleCount = window.innerWidth < 768 ? 70 : 200;
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const particles = Array.from({ length: particleCount }, () => ({
       x: Math.random() * W, y: Math.random() * H,
       r: Math.random() * 2.2 + 0.3,
       color: COLORS[Math.floor(Math.random() * COLORS.length)],
@@ -171,20 +176,30 @@ function ParticleCanvas() {
       alpha: Math.random() * 0.7 + 0.2,
     }));
     function draw() {
-      ctx.clearRect(0, 0, W, H);
-      particles.forEach(p => {
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = p.color; ctx.globalAlpha = p.alpha; ctx.fill(); ctx.globalAlpha = 1;
-        p.x += p.vx; p.y += p.vy;
-        if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
-        if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
-      });
-      animId = requestAnimationFrame(draw);
+      if (!document.hidden) {
+        ctx.clearRect(0, 0, W, H);
+        particles.forEach(p => {
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fillStyle = p.color; ctx.globalAlpha = p.alpha; ctx.fill(); ctx.globalAlpha = 1;
+          if (!prefersReducedMotion) {
+            p.x += p.vx; p.y += p.vy;
+            if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
+            if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
+          }
+        });
+      }
+      if (!prefersReducedMotion) {
+        animId = requestAnimationFrame(draw);
+      }
     }
     draw();
-    const onResize = () => { W = canvas.offsetWidth; H = canvas.offsetHeight; canvas.width = W; canvas.height = H; };
-    window.addEventListener('resize', onResize);
-    return () => { cancelAnimationFrame(animId); window.removeEventListener('resize', onResize); };
+    const onResize = () => {
+      W = canvas.offsetWidth; H = canvas.offsetHeight;
+      canvas.width = W; canvas.height = H;
+      if (prefersReducedMotion) draw();
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => { if (animId) cancelAnimationFrame(animId); window.removeEventListener('resize', onResize); };
   }, []);
   return <canvas ref={canvasRef} className="particle-canvas" />;
 }
@@ -363,6 +378,7 @@ function SkillsInteractiveSection() {
 export default function App() {
   const [timeString, setTimeString] = useState('');
   const [activeSection, setActiveSection] = useState('about');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const projectsRef = useRef(null);
   const [projectsVisible, setProjectsVisible] = useState(false);
   const [activeProject, setActiveProject] = useState(0);
@@ -449,6 +465,21 @@ export default function App() {
 
   const scrollTo = (id) => document.querySelector(id)?.scrollIntoView({ behavior: 'smooth' });
 
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth > 900) setMobileMenuOpen(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
   const navItems = [
     { id: 'about', label: 'About' },
     { id: 'skills', label: 'Skills' },
@@ -474,7 +505,7 @@ export default function App() {
             </div>
           </a>
 
-          <nav className="navbar_menu is-page-height-tablet">
+          <nav className="navbar_menu is-page-height-tablet" aria-label="Primary navigation">
             {navItems.map((item) => (
               <a
                 key={item.id}
@@ -494,8 +525,58 @@ export default function App() {
           <div className="navbar_button-wrapper">
             <ThemeToggle />
             <a href="#contact" className="button is-navbar-button" onClick={(e) => { e.preventDefault(); setActiveSection('contact'); scrollTo('#contact'); }}>Let's Talk</a>
+            <button
+              type="button"
+              className={`navbar_mobile_toggle ${mobileMenuOpen ? 'is-open' : ''}`}
+              onClick={() => setMobileMenuOpen((open) => !open)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav-drawer"
+            >
+              <span className="navbar_mobile_bar" />
+              <span className="navbar_mobile_bar" />
+              <span className="navbar_mobile_bar" />
+            </button>
           </div>
         </div>
+
+        {/* Mobile / Tablet Dropdown Menu (visible <= 900px only) */}
+        <nav
+          id="mobile-nav-drawer"
+          className={`navbar_mobile_drawer ${mobileMenuOpen ? 'is-open' : ''}`}
+          aria-label="Mobile navigation"
+          aria-hidden={!mobileMenuOpen}
+        >
+          {navItems.map((item) => (
+            <a
+              key={item.id}
+              href={`#${item.id}`}
+              className={`navbar_mobile_link ${activeSection === item.id ? 'is-active' : ''}`}
+              tabIndex={mobileMenuOpen ? 0 : -1}
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveSection(item.id);
+                setMobileMenuOpen(false);
+                scrollTo(`#${item.id}`);
+              }}
+            >
+              {item.label}
+            </a>
+          ))}
+          <a
+            href="#contact"
+            className="button is-navbar-button navbar_mobile_cta"
+            tabIndex={mobileMenuOpen ? 0 : -1}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveSection('contact');
+              setMobileMenuOpen(false);
+              scrollTo('#contact');
+            }}
+          >
+            Let's Talk
+          </a>
+        </nav>
       </div>
 
       {/* ===== MAIN ===== */}
@@ -536,7 +617,16 @@ export default function App() {
                 {/* Right: Profile image */}
                 <div className="hero-image-wrapper">
                   <div className="hero-image-glow" />
-                  <img src="/Professional_Photo-1.png" alt="B Selvakumar" className="hero-profile-img" />
+                  <img
+                    src="/Professional_Photo-1.png"
+                    alt="B Selvakumar"
+                    className="hero-profile-img"
+                    width="380"
+                    height="480"
+                    loading="eager"
+                    decoding="async"
+                    fetchPriority="high"
+                  />
                 </div>
               </div>
             </div>
